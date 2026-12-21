@@ -636,8 +636,8 @@ function weeklyScore(endKey) {
 
 /**
  * The line the home-screen widget reads, sent through the phone's share sheet. The widget parses
- * this exact shape ("Weekly score N/100", "7 days to YYYY-MM-DD", "Name points/max", "Weeks a b - c"),
- * so change it only together with the widget. "Schedule" keeps the injection part vague on a home screen.
+ * this exact shape ("Weekly score N/100", "7 days to YYYY-MM-DD", "Name points/max",
+ * "Next shot YYYY-MM-DD" when a shot is logged, "Weeks a b - c" last), so change it only together with the widget. "Schedule" keeps the injection part vague on a home screen.
  */
 const SHARE_NAMES = { feel: 'Feel', workouts: 'Workouts', eating: 'Eating', shots: 'Schedule' };
 function scoreShareText() {
@@ -645,12 +645,14 @@ function scoreShareText() {
   const cur = weeklyScore(t);
   if (!cur) return null;
   const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((i) => weeklyScore(addDays(t, -7 * i))?.score ?? '-');
+  const due = nextDue();
   return [
     `Weekly score ${cur.score}/100 (${scoreBand(cur.score)})`,
     `7 days to ${t}`,
     ...cur.parts.map((p) => `${SHARE_NAMES[p.key]} ${p.points}/${p.max}`),
-    `Weeks ${weeks.join(' ')}`,
-  ].join(' · ');
+    due ? `Next shot ${due.due}` : null,
+    `Weeks ${weeks.join(' ')}`, // last: the widget reads the weeks up to the end of the line
+  ].filter(Boolean).join(' · ');
 }
 
 async function shareScore() {
