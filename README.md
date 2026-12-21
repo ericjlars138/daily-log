@@ -2,9 +2,17 @@
 
 A small personal app for tracking:
 
+- **Weekly score**: a 0–100 score at the top of the Today screen for the last 7 days, built from how you feel (40 pts),
+  workouts against your weekly goal (20), eating well (20) and staying on your injection schedule (20). Each part
+  shows its points, what's helping and what's holding it back, plus the change from last week.
 - **Daily check-in**: how you feel (1–10), did you work out, did you eat well, plus notes
 - **Injections**: date, dose, compound, concentration (shows mL to draw), injection site, with a countdown to your next shot
 - **Blood work**: total T, free T, estradiol, hematocrit, PSA, lipids and more, with trend charts, typical ranges, and how many days after a shot each draw was taken
+  - **Read from your report**: in Add blood work, tap **Photo or PDF** to take a photo of the report or pick a
+    screenshot or PDF. The numbers are read on your device (pdf.js for PDFs, Tesseract OCR for photos), fill in the
+    empty boxes, and are highlighted so you can check them before saving. The draw date and lab are filled in when
+    found, and common non-US units (nmol/L, pmol/L, mmol/L) are converted. The reader is downloaded from jsDelivr the
+    first time you use it; your report is never uploaded.
 - **History**: feel-score chart, workout and nutrition stats, every past day (tap one to edit it)
 
 Your entries are stored **only in the browser on the device you use**. Nothing is sent anywhere, and the
@@ -50,6 +58,7 @@ If you change the list of app files, also bump `CACHE` in `docs/sw.js` (for exam
 ## Files
 
 - `docs/index.html`, `docs/styles.css`, `docs/app.js`: the app
+- `docs/lab-reader.js`: reads lab results from photos, screenshots and PDFs
 - `docs/sw.js`, `docs/manifest.webmanifest`, `docs/*.png`, `docs/icon.svg`: offline support, install and icons
 - `server.js`: tiny local web server (no dependencies)
 

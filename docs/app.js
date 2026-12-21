@@ -118,6 +118,7 @@ const ICONS = {
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   dot: '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  camera: '<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2L9 4h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
 };
 const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
 
@@ -129,6 +130,7 @@ function defaultState() {
     version: 1,
     settings: {
       intervalDays: 7,
+      workoutGoal: 4,
       compound: 'Testosterone cypionate',
       doseMg: 100,
       concentration: 200,
@@ -159,6 +161,7 @@ function normalize(s) {
 
   const settings = { ...d.settings, ...(isObj(s.settings) ? s.settings : {}) };
   settings.intervalDays = clampInt(settings.intervalDays, 1, 60, 7);
+  settings.workoutGoal = clampInt(settings.workoutGoal, 1, 7, 4);
   settings.compound = str(settings.compound);
   settings.doseMg = numOrNull(settings.doseMg);
   settings.concentration = numOrNull(settings.concentration);
@@ -399,6 +402,7 @@ function viewToday() {
     </div>
     ${backupNudge()}
     <div class="stack">
+      ${scoreCard()}
       ${checkinCard(k)}
       ${trtDueCard(true)}
       ${weekCard()}
@@ -558,6 +562,98 @@ function latestLabsCard() {
   </section>`;
 }
 
+/* ---------------------------- Weekly score ---------------------------- */
+// A personal wellness score (0-100) for the 7 days ending on `endKey`, built from the person's own check-ins.
+// Each part's points are shown, and the score is exactly their sum, so it's never a mystery.
+const SCORE_WEIGHTS = { feel: 0.4, workouts: 0.2, eating: 0.2, shots: 0.2 };
+
+function shotStatusOn(k) {
+  const prior = state.injections.filter((i) => i.date <= k).sort(byDateDesc)[0];
+  if (!prior) return null;
+  return { overdue: Math.max(0, diffDays(addDays(prior.date, state.settings.intervalDays), k)) };
+}
+
+function weeklyScore(endKey) {
+  const keys = keysBetween(addDays(endKey, -6), endKey);
+  const s = summarize(keys);
+  if (s.feelN < 2) return null;
+  const goal = state.settings.workoutGoal;
+  const parts = [{
+    key: 'feel', label: 'How you feel', pct: ((s.avgFeel - 1) / 9) * 100,
+    detail: `Avg ${fmtNum(s.avgFeel, 1)}/10 over ${plural(s.feelN, 'day')}`,
+  }];
+  if (s.workoutN > 0) {
+    parts.push({ key: 'workouts', label: 'Workouts', pct: Math.min(1, s.workouts / goal) * 100, detail: `${s.workouts} of ${goal} goal days` });
+  }
+  if (s.ateN > 0) {
+    parts.push({ key: 'eating', label: 'Eating well', pct: (s.ateWell / s.ateN) * 100, detail: `${s.ateWell} of ${plural(s.ateN, 'day')} logged` });
+  }
+  const shot = shotStatusOn(endKey);
+  if (shot) {
+    parts.push({ key: 'shots', label: 'Injection schedule', pct: Math.max(0, 100 - shot.overdue * 25), detail: shot.overdue ? `${plural(shot.overdue, 'day')} overdue` : 'On schedule' });
+  }
+  const wsum = parts.reduce((a, p) => a + SCORE_WEIGHTS[p.key], 0);
+  for (const p of parts) {
+    p.max = Math.round((100 * SCORE_WEIGHTS[p.key]) / wsum);
+    p.points = Math.round((p.pct / 100) * p.max);
+  }
+  return { score: parts.reduce((a, p) => a + p.points, 0), parts };
+}
+
+function scoreCard() {
+  const t = todayKey();
+  const cur = weeklyScore(t);
+  if (!cur) {
+    return `<section class="card score-card">
+      <div class="card-head" style="margin-bottom:6px"><h2>Your weekly score</h2></div>
+      <p class="muted small">Rate how you feel on at least 2 of the last 7 days and you'll get a 0–100 score here, built from how you feel, your workouts, eating well and your injection schedule.</p>
+    </section>`;
+  }
+  const prev = weeklyScore(addDays(t, -7));
+  const delta = prev ? cur.score - prev.score : null;
+  const band = cur.score >= 85 ? 'Excellent week' : cur.score >= 70 ? 'Good week' : cur.score >= 55 ? 'Mixed week' : 'Tough week';
+  const helping = cur.parts.filter((p) => p.pct >= 80).sort((a, b) => b.pct - a.pct);
+  const dragging = cur.parts.filter((p) => p.pct < 60).sort((a, b) => a.pct - b.pct);
+  const names = (list) => list.map((p) => p.label.toLowerCase()).join(', ');
+  const summary = [
+    helping.length ? `Helping most: ${names(helping)}.` : '',
+    dragging.length ? `Holding it back: ${names(dragging)}.` : "Nothing's dragging it down this week.",
+  ].filter(Boolean).join(' ');
+
+  const r = 40;
+  const circ = 2 * Math.PI * r;
+  const ring = `<svg viewBox="0 0 100 100" aria-hidden="true">
+      <circle class="track" cx="50" cy="50" r="${r}"/>
+      <circle class="val" cx="50" cy="50" r="${r}" stroke-dasharray="${((cur.score / 100) * circ).toFixed(1)} ${circ.toFixed(1)}"/>
+    </svg>`;
+  const deltaText = delta == null
+    ? 'First full week of data'
+    : delta === 0
+      ? 'Same as last week'
+      : `${icon(delta > 0 ? 'up' : 'down')}${Math.abs(delta)} ${delta > 0 ? 'higher' : 'lower'} than last week`;
+
+  const parts = cur.parts.map((p) => `
+    <div class="score-part">
+      <div class="row"><span class="name">${esc(p.label)}</span><span class="pts"><b>${p.points}</b> of ${p.max} pts</span></div>
+      <div class="meter" aria-hidden="true"><span style="width:${p.max ? Math.round((p.points / p.max) * 100) : 0}%"></span></div>
+      <div class="row"><span class="detail">${esc(p.detail)}</span>${p.pct < 60 ? `<span class="chip warn">${icon('down')}Holding back</span>` : p.pct >= 80 ? `<span class="chip ok">${icon('up')}Helping</span>` : ''}</div>
+    </div>`).join('');
+
+  return `<section class="card score-card" aria-labelledby="score-h">
+    <div class="score-top">
+      <div class="ring" role="img" aria-label="Weekly score ${cur.score} out of 100">${ring}<b>${cur.score}</b></div>
+      <div>
+        <p class="eyebrow" id="score-h">Your weekly score</p>
+        <p class="score-band">${band}</p>
+        <p class="score-delta">${deltaText}</p>
+      </div>
+    </div>
+    <p class="score-sum">${esc(summary)}</p>
+    <div class="score-parts">${parts}</div>
+    <p class="footnote-left">Last 7 days, from your own check-ins. It's a personal wellness score, not a medical measure. Set your workout goal in Settings.</p>
+  </section>`;
+}
+
 function backupNudge() {
   const count = Object.keys(state.daily).length + state.injections.length + state.labs.length;
   if (count < 7) return '';
@@ -701,7 +797,7 @@ function viewLabs() {
       <button class="btn primary" data-action="add-lab">${icon('plus')}Add results</button>
     </div>`;
   if (!labs.length) {
-    return `${head}<section class="card"><p class="empty">No lab results yet. Choose <b>Add results</b> and type in the numbers from your report: total T, estradiol, hematocrit and anything else you track.</p></section>`;
+    return `${head}<section class="card"><p class="empty">No lab results yet. Choose <b>Add results</b>, then take a photo of your report (or pick a screenshot or PDF) to fill in the numbers, or type them in yourself.</p></section>`;
   }
   const withData = state.markers.filter((m) => labs.some((l) => isNum(l.values[m.id])));
   if (!withData.some((m) => m.id === ui.labMarker)) ui.labMarker = (withData.find((m) => m.id === 'totalT') || withData[0])?.id || null;
@@ -763,22 +859,42 @@ function afterLabs() {
 
 function labDialog(existing) {
   const base = existing || { date: todayKey(), lab: '', values: {}, notes: '' };
-  const markers = state.markers.filter((m) => !m.hidden || isNum(base.values[m.id]));
+  const markers = state.markers;
+  // Hidden markers stay in the form (collapsed) so a scanned report can still fill them in.
   const fields = markers.map((m) => `
-    <label class="f">
-      <span>${esc(m.name)}${rangeText(m) ? ` <span class="hint">· typical ${esc(rangeText(m))}</span>` : ''}</span>
+    <label class="f" ${!m.hidden || isNum(base.values[m.id]) ? '' : 'hidden'}>
+      <span>${esc(m.name)}${rangeText(m) ? ` <span class="hint">· typical ${esc(rangeText(m))}</span>` : ''}<span class="scan-tag" hidden>from report</span></span>
       <span class="unit-input">
         <input type="number" step="any" inputmode="decimal" name="m:${esc(m.id)}" value="${isNum(base.values[m.id]) ? base.values[m.id] : ''}">
         <span class="unit">${esc(m.unit)}</span>
       </span>
     </label>`).join('');
 
+  const scanBox = window.LabReader
+    ? `<div class="scan-box">
+        <div class="scan-row">
+          <div class="scan-copy">
+            <strong>Read it from your report</strong>
+            <p>Take a photo, or pick a screenshot or PDF. It's read on this device and the file isn't uploaded anywhere.</p>
+          </div>
+          <button type="button" class="btn" id="scan-btn">${icon('camera')}Photo or PDF</button>
+          <input type="file" id="scan-file" accept="image/*,application/pdf,.pdf" hidden>
+        </div>
+        <div class="scan-status" id="scan-status" role="status" aria-live="polite" hidden>
+          <p id="scan-msg"></p>
+          <div class="scan-bar" id="scan-bar" hidden><span></span></div>
+        </div>
+        <details class="scan-text" id="scan-text" hidden><summary>Show the text it read</summary><pre></pre></details>
+      </div>`
+    : '';
+
   openDialog({
     title: existing ? 'Edit blood work' : 'Add blood work',
     body: `
+      ${scanBox}
       <div class="row2">
         <label class="f">Date of blood draw<input type="date" name="date" value="${esc(base.date)}" max="${todayKey()}" required><span class="hint" id="draw-hint"></span></label>
-        <label class="f">Lab <span class="hint">(optional)</span><input type="text" name="lab" value="${esc(base.lab)}" placeholder="Quest, LabCorp…"></label>
+        <label class="f"><span>Lab <span class="hint">(optional)</span></span><input type="text" name="lab" value="${esc(base.lab)}" placeholder="Quest, LabCorp…"></label>
       </div>
       <p class="muted small">Fill in what's on your report and leave the rest blank. Hide markers you never test in Settings.</p>
       <div class="marker-grid">${fields}</div>
@@ -790,8 +906,27 @@ function labDialog(existing) {
         const after = DATE_RE.test(k) ? daysAfterShot(k) : null;
         $('#draw-hint', form).textContent = after == null ? '' : after === 0 ? 'Same day as a shot' : `${plural(after, 'day')} after your last shot`;
       };
-      form.date.addEventListener('input', update);
+      let dateTouched = !!existing;
+      form.date.addEventListener('input', () => { dateTouched = true; update(); });
       update();
+      // Editing a highlighted value means it's been checked: drop the highlight.
+      form.addEventListener('input', (e) => {
+        const label = e.target.closest('.from-scan');
+        if (!label) return;
+        label.classList.remove('from-scan');
+        const tag = $('.scan-tag', label);
+        if (tag) tag.hidden = true;
+      });
+      const scanBtn = $('#scan-btn', form);
+      const fileInput = $('#scan-file', form);
+      if (scanBtn && fileInput) {
+        scanBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', () => {
+          const file = fileInput.files[0];
+          fileInput.value = '';
+          if (file) scanReport(form, file, { setDate: !dateTouched, onDate: update });
+        });
+      }
     },
     onSave(fd) {
       const values = {};
@@ -826,6 +961,94 @@ function labDialog(existing) {
         }
       : null,
   });
+}
+
+/** Reads a lab report photo/PDF and fills the empty boxes of the open lab form. */
+async function scanReport(form, file, { setDate, onDate }) {
+  const status = $('#scan-status', form);
+  const msg = $('#scan-msg', form);
+  const bar = $('#scan-bar', form);
+  const btn = $('#scan-btn', form);
+  const details = $('#scan-text', form);
+  const fill = bar.firstElementChild;
+  const showProgress = ({ message, progress }) => {
+    msg.textContent = message;
+    bar.hidden = false;
+    bar.classList.toggle('indeterminate', progress == null);
+    fill.style.width = progress == null ? '' : `${Math.round(progress * 100)}%`;
+  };
+  status.hidden = false;
+  status.className = 'scan-status';
+  details.hidden = true;
+  btn.disabled = true;
+  showProgress({ message: 'Starting…', progress: null });
+
+  try {
+    const out = await window.LabReader.readLabReport(file, state.markers, showProgress);
+    if (!form.isConnected) return;
+    bar.hidden = true;
+    const text = out.text.trim();
+    details.hidden = !text;
+    $('pre', details).textContent = text;
+
+    let filled = 0;
+    let kept = 0;
+    const converted = [];
+    for (const r of out.results) {
+      const input = form.elements[`m:${r.id}`];
+      if (!input) continue;
+      if (input.value.trim() !== '') {
+        if (numOrNull(input.value) !== r.value) kept++;
+        continue;
+      }
+      input.value = r.value;
+      const label = input.closest('label');
+      label.hidden = false;
+      label.classList.add('from-scan');
+      $('.scan-tag', label).hidden = false;
+      filled++;
+      if (r.convertedFrom && r.convertedFrom !== 'fraction') {
+        const m = state.markers.find((x) => x.id === r.id);
+        converted.push(`${m ? m.name : r.id} (from ${r.convertedFrom})`);
+      }
+    }
+    const extras = [];
+    if (out.date && setDate && out.date !== form.date.value) {
+      form.date.value = out.date;
+      form.date.closest('label').classList.add('from-scan');
+      onDate();
+      extras.push('the draw date');
+    }
+    if (out.lab && !form.lab.value.trim()) {
+      form.lab.value = out.lab;
+      extras.push('the lab');
+    }
+
+    const parts = [];
+    if (filled) {
+      parts.push(`Found ${plural(filled, 'result')}${extras.length ? ` and ${extras.join(' and ')}` : ''}. Check each highlighted number against your report, then save.`);
+      if (converted.length) parts.push(`Converted to this app's units: ${converted.join(', ')}.`);
+      if (kept) parts.push(`Kept ${plural(kept, 'number')} you had already typed.`);
+      status.className = 'scan-status ok';
+    } else if (out.results.length) {
+      parts.push('Everything it found was already filled in.');
+      status.className = 'scan-status ok';
+    } else {
+      parts.push(text
+        ? "Couldn't match any results in that file. Tap \"Show the text it read\" to see what came through. A flat, sharp, well-lit photo works best, or a screenshot or PDF from your patient portal. You can also type the numbers below."
+        : "Couldn't read any text from that file. Try a sharper photo with the page flat and well lit, or a screenshot or PDF from your patient portal.");
+      status.className = 'scan-status warn';
+    }
+    msg.textContent = parts.join(' ');
+  } catch (err) {
+    console.error(err);
+    if (!form.isConnected) return;
+    bar.hidden = true;
+    msg.textContent = err && err.message ? err.message : "Something went wrong reading that file.";
+    status.className = 'scan-status err';
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ---------------------------- History ---------------------------- */
@@ -904,6 +1127,14 @@ function viewSettings() {
   return `
     <div class="page-head"><div><p class="eyebrow">Settings</p><h1>Settings & backup</h1></div></div>
     <div class="stack">
+      <section class="card">
+        <div class="card-head"><h2>Weekly score</h2></div>
+        <label class="f" style="max-width:260px">Workout goal
+          <span class="unit-input"><input type="number" min="1" max="7" step="1" value="${s.workoutGoal}" data-action="setting" data-key="workoutGoal" data-type="int"><span class="unit">days a week</span></span>
+        </label>
+        <p class="muted small" style="margin-top:10px">Your score on the Today screen gives full workout points when you hit this many workout days in a week.</p>
+      </section>
+
       <section class="card">
         <div class="card-head"><h2>Injection schedule</h2></div>
         <div class="row2">
@@ -1516,7 +1747,7 @@ view.addEventListener('change', (e) => {
     const key = el.dataset.key;
     const type = el.dataset.type;
     let v = el.value;
-    if (type === 'int') { v = clampInt(v, 1, 60, state.settings[key]); el.value = v; }
+    if (type === 'int') { v = clampInt(v, Number(el.min) || 1, Number(el.max) || 60, state.settings[key]); el.value = v; }
     else if (type === 'num') v = numOrNull(v);
     else if (type === 'lines') v = v.split('\n').map((x) => x.trim()).filter(Boolean);
     else v = v.trim();

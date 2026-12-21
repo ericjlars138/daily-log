@@ -1,7 +1,7 @@
 // Service worker: lets the app open offline. Network first, so updates show up right away.
-const CACHE = 'trt-tracker-v2';
+const CACHE = 'trt-tracker-v3';
 const SHELL = [
-  './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './lab-reader.js', './manifest.webmanifest',
   './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];
 
