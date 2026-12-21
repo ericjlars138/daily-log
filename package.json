@@ -1,0 +1,9 @@
+{
+  "name": "trt-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal tracker for weekly TRT injections, blood work and daily check-ins. Data stays in your browser.",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

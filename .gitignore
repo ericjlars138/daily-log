@@ -1,0 +1,7 @@
+# Local tool settings
+.claude/
+node_modules/
+
+# Never commit personal data exports
+*backup*.json
+*.csv

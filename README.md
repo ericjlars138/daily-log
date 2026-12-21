@@ -1,0 +1,57 @@
+# TRT Tracker
+
+A small personal app for tracking:
+
+- **Daily check-in**: how you feel (1–10), did you work out, did you eat well, plus notes
+- **Injections**: date, dose, compound, concentration (shows mL to draw), injection site, with a countdown to your next shot
+- **Blood work**: total T, free T, estradiol, hematocrit, PSA, lipids and more, with trend charts, typical ranges, and how many days after a shot each draw was taken
+- **History**: feel-score chart, workout and nutrition stats, every past day (tap one to edit it)
+
+Your entries are stored **only in the browser on the device you use**. Nothing is sent anywhere, and the
+website below holds only the app itself, never your data. Use **Settings → Download backup** now and then:
+clearing your browser data (or deleting the home-screen app) deletes the log.
+
+## Use it on your phone
+
+Open **https://ericjlars138.github.io/daily-log/** on your phone, then add it to your home screen:
+
+- **iPhone (Safari):** tap the Share button, then **Add to Home Screen**, then **Add**.
+- **Android (Chrome):** tap the ⋮ menu, then **Add to Home screen** (or **Install app**).
+
+Open it from the home-screen icon from then on. It works offline after the first visit.
+
+Each device keeps its own log. To move your log from one device to another, use **Settings → Download backup**
+on the old one and **Restore from backup** on the new one (this replaces what's on the new device).
+
+## Run it on this PC
+
+You need [Node.js](https://nodejs.org) (no other installs). Double-click `start-tracker.cmd`, or run:
+
+```
+node server.js
+```
+
+Then open http://localhost:8787 and keep the window open while you use the app. Always use that same
+address: browser storage is tied to it, so a different port shows an empty log.
+
+## Publishing changes
+
+The live site is served by GitHub Pages from the `docs/` folder of the `main` branch of
+`ericjlars138/daily-log`. After changing the app, commit and push; the site updates in a minute or two:
+
+```
+git add -A
+git commit -m "Describe the change"
+git push
+```
+
+If you change the list of app files, also bump `CACHE` in `docs/sw.js` (for example `trt-tracker-v3`).
+
+## Files
+
+- `docs/index.html`, `docs/styles.css`, `docs/app.js`: the app
+- `docs/sw.js`, `docs/manifest.webmanifest`, `docs/*.png`, `docs/icon.svg`: offline support, install and icons
+- `server.js`: tiny local web server (no dependencies)
+
+This is a personal log, not medical advice. The lab reference ranges are common defaults; edit them in
+Settings to match the ranges on your own lab report.

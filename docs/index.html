@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TRT Tracker</title>
+  <meta name="description" content="Track TRT injections, blood work and how you feel each day.">
+  <meta name="theme-color" content="#2370cd">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="TRT Tracker">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#today" aria-label="TRT Tracker home">
+        <span class="brand-mark" data-icon="pulse"></span>
+        <span>TRT Tracker</span>
+      </a>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#today" data-tab="today" data-icon="today"><span>Today</span></a>
+        <a href="#trt" data-tab="trt" data-icon="syringe"><span>Injections</span></a>
+        <a href="#labs" data-tab="labs" data-icon="flask"><span>Labs</span></a>
+        <a href="#history" data-tab="history" data-icon="chart"><span>History</span></a>
+        <a href="#settings" data-tab="settings" data-icon="sliders"><span>Settings</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="dialog"></dialog>
+  <datalist id="compounds"></datalist>
+
+  <noscript><p style="padding:24px">TRT Tracker needs JavaScript turned on.</p></noscript>
+</body>
+</html>
