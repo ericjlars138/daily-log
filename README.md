@@ -18,9 +18,11 @@ A small personal app for tracking:
     empty boxes, and are highlighted so you can check them before saving. The draw date and lab are filled in when
     found, and common non-US units (nmol/L, pmol/L, mmol/L) are converted. The reader is downloaded from jsDelivr the
     first time you use it; your report is never uploaded.
-  - **Import file**: on the Labs page, adds blood draws from a lab file (`{"kind": "labs", "labs": [...],
-    "markers": [...]}`) to what's already there. New markers are added, markers still on the app's default range
-    take the range printed by your lab, and results you already entered for a draw date are kept. (Settings →
+  - **Import file**: on the Labs and Injections pages, adds blood draws and shots from a file
+    (`{"kind": "add", "labs": [...], "markers": [...], "injections": [{"date": "2026-01-05", "volumeMl": 0.5}]}`)
+    to what's already there. New markers are added, markers still on the app's default range take the range
+    printed by your lab, and results you already entered for a draw date are kept. A shot's mg is worked out from
+    the vial strength in Settings, and a week that already has a shot within 3 days is skipped. (Settings →
     Restore from backup, by contrast, replaces everything.)
 - **History**: weekly score trend (at least 8 weeks), feel-score chart, workout and nutrition stats, every past day (tap one to edit it)
 - **Layout**: one column on a phone; on a computer, Today becomes a two-column dashboard

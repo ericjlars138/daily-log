@@ -771,7 +771,11 @@ function viewTrt() {
   return `
     <div class="page-head">
       <div><p class="eyebrow">TRT</p><h1>Injections</h1></div>
-      <button class="btn primary" data-action="add-injection">${icon('plus')}Log injection</button>
+      <div class="btn-row">
+        <button class="btn" data-action="import-labs">${icon('upload')}Import file</button>
+        <button class="btn primary" data-action="add-injection">${icon('plus')}Log injection</button>
+        <input type="file" id="lab-import-file" accept="application/json,.json" hidden>
+      </div>
     </div>
     <div class="stack">
       ${trtDueCard(false)}
@@ -1699,14 +1703,19 @@ function exportJson() {
 }
 
 /**
- * A lab file ({kind: 'labs', labs, markers}) adds to what's here instead of replacing it.
- * Markers match by id, then by name. A built-in marker still on its default range takes the
+ * An import file ({kind: 'add' or 'labs', labs?, markers?, injections?}) adds to what's here
+ * instead of replacing it.
+ * Labs: markers match by id, then by name. A built-in marker still on its default range takes the
  * range printed by the lab. Values already entered for a draw date are kept.
+ * Injections: {date, volumeMl} (or doseMg). The dose in mg is worked out from the strength in
+ * Settings, and the compound comes from Settings too. A week that already has a shot within 3 days
+ * of the date is skipped, so nothing is counted twice.
  */
-function importLabs(raw) {
+function importAdditions(raw) {
   let inc;
   try { inc = normalize(raw); } catch { inc = null; }
-  if (!inc || !inc.labs.length) { toast('That file has no lab results in it.', true); return; }
+  const shotsIn = (Array.isArray(raw.injections) ? raw.injections : []).filter((i) => isObj(i) && DATE_RE.test(i.date));
+  if (!inc || (!inc.labs.length && !shotsIn.length)) { toast('That file has nothing to add.', true); return; }
 
   const fileIds = new Set((Array.isArray(raw.markers) ? raw.markers : []).map((m) => m && m.id));
   const idMap = {};
@@ -1730,16 +1739,47 @@ function importLabs(raw) {
     const fresh = Object.keys(values).filter((k) => !have || !isNum(have.values[k]));
     if (fresh.length) adds.push({ l, have, values, fresh });
   }
-  if (!adds.length) { toast('Those results are already in the app.'); return; }
 
-  const dates = adds.map((a) => fmtDateYear(a.l.date)).join(', ');
-  let msg = `Add ${plural(adds.reduce((n, a) => n + a.fresh.length, 0), 'result')} from ${plural(adds.length, 'blood draw')} (${dates})?`;
-  if (newMarkers.length) msg += `\n\nNew markers: ${newMarkers.map((m) => m.name).join(', ')}.`;
-  if (ranged.length) msg += `\n\nUses your lab's ranges for ${ranged.map(([h]) => h.name).join(', ')}.`;
-  msg += '\n\nResults you already entered stay as they are.';
+  const s = state.settings;
+  const conc = isNum(s.concentration) && s.concentration > 0 ? s.concentration : null;
+  const shots = [];
+  let skipped = 0;
+  for (const i of [...shotsIn].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    if ([...state.injections, ...shots].some((x) => Math.abs(diffDays(x.date, i.date)) <= 3)) { skipped++; continue; }
+    const ml = numOrNull(i.volumeMl);
+    const doseMg = isNum(i.doseMg) ? i.doseMg : ml != null && conc ? +(ml * conc).toFixed(2) : null;
+    shots.push({
+      id: uid(), date: i.date, compound: str(i.compound) || s.compound, doseMg,
+      concentration: isNum(i.concentration) ? i.concentration : conc, site: str(i.site),
+      notes: str(i.notes) || (doseMg == null && ml != null ? `${fmtNum(ml, 2)} mL` : ''), createdAt: Date.now(),
+    });
+  }
+
+  if (!adds.length && !shots.length) { toast('Everything in that file is already in the app.'); return; }
+
+  const what = [];
+  if (adds.length) what.push(`${plural(adds.reduce((n, a) => n + a.fresh.length, 0), 'lab result')} from ${plural(adds.length, 'blood draw')} (${adds.map((a) => fmtDateYear(a.l.date)).join(', ')})`);
+  if (shots.length) what.push(`${plural(shots.length, 'injection')}, ${fmtDateYear(shots[0].date)} to ${fmtDateYear(shots[shots.length - 1].date)}`);
+  let msg = `Add ${what.join(' and ')}?`;
+  if (newMarkers.length && adds.length) msg += `\n\nNew markers: ${newMarkers.map((m) => m.name).join(', ')}.`;
+  if (ranged.length && adds.length) msg += `\n\nUses your lab's ranges for ${ranged.map(([h]) => h.name).join(', ')}.`;
+  if (shots.length) {
+    const doses = new Map();
+    for (const x of shots) {
+      const ml = numOrNull(shotsIn.find((i) => i.date === x.date)?.volumeMl);
+      const label = `${ml != null ? `${fmtNum(ml, 2)} mL` : ''}${ml != null && x.doseMg != null ? ' = ' : ''}${x.doseMg != null ? `${fmtNum(x.doseMg)} mg` : ''}` || 'no dose';
+      doses.set(label, (doses.get(label) || 0) + 1);
+    }
+    msg += `\n\nShots: ${[...doses].map(([label, n]) => `${n} × ${label}`).join(', ')}`;
+    msg += conc ? ` (mg worked out at ${fmtNum(conc)} mg/mL from Settings).` : '. Set your vial strength in Settings to see the dose in mg.';
+  }
+  if (skipped) msg += `\n\nSkips ${plural(skipped, 'week')} you already logged.`;
+  msg += '\n\nNothing you already entered is changed.';
   if (!confirm(msg)) return;
 
-  state.markers.push(...newMarkers);
+  state.injections.push(...shots);
+  state.markers.push(...(adds.length ? newMarkers : []));
+  if (!adds.length) ranged.length = 0;
   for (const [have, m] of ranged) { have.low = m.low; have.high = m.high; }
   for (const a of adds) {
     if (a.have) {
@@ -1753,14 +1793,14 @@ function importLabs(raw) {
   }
   save();
   render();
-  toast(`Added ${plural(adds.length, 'blood draw')}`);
+  toast(`Added ${[adds.length ? plural(adds.length, 'blood draw') : '', shots.length ? plural(shots.length, 'injection') : ''].filter(Boolean).join(' and ')}`);
 }
 
 async function importJson(file) {
   if (!file) return;
   let raw;
   try { raw = JSON.parse(await file.text()); } catch { raw = null; }
-  if (isObj(raw) && raw.kind === 'labs') { importLabs(raw); return; }
+  if (isObj(raw) && (raw.kind === 'add' || raw.kind === 'labs')) { importAdditions(raw); return; }
   try {
     const data = normalize(raw);
     const summary = `${plural(Object.keys(data.daily).length, 'check-in')}, ${plural(data.injections.length, 'injection')} and ${plural(data.labs.length, 'blood draw')}`;
