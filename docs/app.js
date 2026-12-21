@@ -119,6 +119,9 @@ const ICONS = {
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   dot: '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   camera: '<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2L9 4h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
+  dumbbell: '<path d="M6.5 6.5v11M17.5 6.5v11M6.5 12h11"/><rect x="3" y="8.5" width="3.5" height="7" rx="1"/><rect x="17.5" y="8.5" width="3.5" height="7" rx="1"/>',
+  utensils: '<path d="M5 3v6a2.5 2.5 0 0 0 5 0V3M7.5 3v18M19 15V3c-2.5 1-4 3.5-4 7v5h4zm0 0v6"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
 };
 const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
 
@@ -381,6 +384,10 @@ const stat = (v, unit, label) =>
 
 const dateBadge = (k) => `<div class="date-badge" aria-hidden="true"><span>${esc(fmtMonth(k))}</span><b>${fromKey(k).getDate()}</b></div>`;
 
+/** Card header with an icon badge. `right` is trusted HTML (links, counts). */
+const cardHead = (iconName, title, right = '', id = '') =>
+  `<div class="card-head"><h2 class="card-title"${id ? ` id="${id}"` : ''}><span class="badge-i" aria-hidden="true">${icon(iconName)}</span>${esc(title)}</h2>${right}</div>`;
+
 /* ---------------------------- Today ---------------------------- */
 function viewToday() {
   const t = todayKey();
@@ -401,17 +408,21 @@ function viewToday() {
       </div>
     </div>
     ${backupNudge()}
-    <div class="stack">
+    <div class="dash">
       ${scoreCard()}
-      ${checkinCard(k)}
-      ${trtDueCard(true)}
-      ${weekCard()}
-      <section class="card">
-        <div class="card-head"><h2>How you've felt</h2><span class="muted small">Last 30 days</span></div>
-        <div class="chart" id="feel-chart"></div>
-        <p class="chart-note"><span class="tri"></span> injection day · dotted line = days without a check-in</p>
-      </section>
-      ${latestLabsCard()}
+      <div class="dash-col col-a">
+        ${checkinCard(k)}
+        <section class="card">
+          ${cardHead('chart', "How you've felt", '<span class="muted small">Last 30 days</span>')}
+          <div class="chart" id="feel-chart"></div>
+          <p class="chart-note"><span class="tri"></span> injection day · dotted line = days without a check-in</p>
+        </section>
+      </div>
+      <div class="dash-col col-b">
+        ${trtDueCard(true)}
+        ${weekCard()}
+        ${latestLabsCard()}
+      </div>
     </div>`;
 }
 
@@ -428,10 +439,7 @@ function checkinCard(k) {
     .join('');
   return `
     <section class="card" aria-labelledby="checkin-h">
-      <div class="card-head">
-        <h2 id="checkin-h">Daily check-in</h2>
-        <span class="save-state ${logged ? 'saved' : ''}" id="save-state">${logged ? `${icon('check')}Saved` : 'Not logged yet'}</span>
-      </div>
+      ${cardHead('edit', 'Daily check-in', `<span class="save-state ${logged ? 'saved' : ''}" id="save-state">${logged ? `${icon('check')}Saved` : 'Not logged yet'}</span>`, 'checkin-h')}
       <div class="field">
         <div class="label-row"><span class="label" id="feel-l">How do you feel?</span><span class="muted small">1 = awful · 10 = great</span></div>
         <div class="scale" role="group" aria-labelledby="feel-l">${scale}</div>
@@ -463,8 +471,8 @@ function yesNoField(field, label, val, noteField, note, placeholder) {
 /** onToday: the Today page version (link to the Injections page + its own Log button). */
 function trtDueCard(onToday) {
   const head = onToday
-    ? '<div class="card-head"><h2>Injections</h2><a class="small-link" href="#trt">All shots</a></div>'
-    : '<div class="card-head"><h2>Schedule</h2></div>';
+    ? cardHead('syringe', 'Injections', '<a class="small-link" href="#trt">All shots</a>')
+    : cardHead('syringe', 'Schedule');
   const nd = nextDue();
   if (!nd) {
     return `<section class="card">${head}
@@ -503,35 +511,44 @@ function weekCard() {
   const t = todayKey();
   const keys = keysBetween(addDays(t, -6), t);
   const s = summarize(keys);
+  const st = streak();
   const shots = new Set(state.injections.map((i) => i.date));
-  const mark = (v, yesLabel) =>
-    v === true
-      ? `<span class="mark yes">${icon('check')}<span class="sr-only">${yesLabel}</span></span>`
-      : v === false
-        ? `<span class="mark">${icon('x')}<span class="sr-only">No</span></span>`
-        : `<span class="mark">${icon('dot')}<span class="sr-only">Not logged</span></span>`;
-  const head = keys
-    .map((k) => `<th scope="col"><button type="button" class="day-btn ${k === t ? 'today' : ''} ${k === ui.date ? 'sel' : ''}" data-action="pick-day" data-value="${k}" aria-label="Log ${esc(fmtDate(k))}">${esc(fmtWeekday(k))}<b>${fromKey(k).getDate()}</b></button></th>`)
-    .join('');
-  const row = (label, cell) => `<tr><th scope="row">${label}</th>${keys.map((k) => `<td>${cell(k)}</td>`).join('')}</tr>`;
+  // yes = filled, no = faded, not logged = empty slot
+  const ic = (v, name, cls = 'yes') =>
+    v === true ? `<span class="dt-ic ${cls}">${icon(name)}</span>` : v === false ? `<span class="dt-ic no">${icon(name)}</span>` : '<span class="dt-ic"></span>';
+  const tiles = keys.map((k) => {
+    const d = getDay(k);
+    const feel = isNum(d.feel) ? d.feel : null;
+    const shot = shots.has(k);
+    const said = [
+      feel != null ? `feel ${feel} of 10` : 'no feel rating',
+      d.workout === true ? 'worked out' : d.workout === false ? 'no workout' : '',
+      d.ate === true ? 'ate well' : d.ate === false ? "didn't eat well" : '',
+      shot ? 'injection' : '',
+    ].filter(Boolean).join(', ');
+    return `<button type="button" class="day-tile ${k === t ? 'today' : ''} ${k === ui.date ? 'sel' : ''} ${state.daily[k] ? '' : 'unlogged'}"
+        data-action="pick-day" data-value="${k}" aria-label="${esc(`${fmtDate(k)}: ${said}. Open to log or edit.`)}">
+      <span class="dt-wd">${esc(fmtWeekday(k))}</span>
+      <span class="dt-num">${fromKey(k).getDate()}</span>
+      <span class="dt-bar"><span style="height:${feel == null ? 0 : feel * 10}%"></span></span>
+      <span class="dt-feel">${feel == null ? '–' : feel}</span>
+      <span class="dt-icons">${ic(d.workout, 'dumbbell')}${ic(d.ate, 'utensils')}${shot ? `<span class="dt-ic shot">${icon('syringe')}</span>` : '<span class="dt-ic"></span>'}</span>
+    </button>`;
+  }).join('');
+  const mini = (v, unit, label) => `<div><span class="v"><b>${esc(v)}</b>${unit ? `<small>${esc(unit)}</small>` : ''}</span><span class="k">${esc(label)}</span></div>`;
   return `
     <section class="card">
-      <div class="card-head"><h2>Last 7 days</h2><a class="small-link" href="#history">History</a></div>
-      <div class="stats">
-        ${stat(s.avgFeel == null ? '—' : fmtNum(s.avgFeel, 1), s.avgFeel == null ? '' : '/10', 'Avg feel')}
-        ${stat(s.workouts, 'of 7', 'Workout days')}
-        ${stat(s.ateWell, 'of 7', 'Ate well')}
-        ${stat(streak(), streak() === 1 ? 'day' : 'days', 'Check-in streak')}
+      ${cardHead('today', 'Last 7 days', '<a class="small-link" href="#history">History</a>')}
+      <div class="mini-stats">
+        ${mini(s.avgFeel == null ? '–' : fmtNum(s.avgFeel, 1), s.avgFeel == null ? '' : '/10', 'avg feel')}
+        ${mini(s.workouts, '/7', 'workouts')}
+        ${mini(s.ateWell, '/7', 'ate well')}
+        ${mini(st, st === 1 ? ' day' : ' days', 'streak')}
       </div>
-      <table class="week-table">
-        <thead><tr><th scope="col"><span class="sr-only">Day</span></th>${head}</tr></thead>
-        <tbody>
-          ${row('Feel', (k) => (isNum(getDay(k).feel) ? `<span class="feel-val">${getDay(k).feel}</span>` : `<span class="mark">${icon('dot')}<span class="sr-only">Not logged</span></span>`))}
-          ${row('Workout', (k) => mark(getDay(k).workout, 'Worked out'))}
-          ${row('Ate well', (k) => mark(getDay(k).ate, 'Ate well'))}
-          ${row('Shot', (k) => (shots.has(k) ? `<span class="mark shot">${icon('syringe')}<span class="sr-only">Injection</span></span>` : ''))}
-        </tbody>
-      </table>
+      <div class="week-tiles">${tiles}</div>
+      <p class="chart-note week-key">
+        <span class="k">${icon('dumbbell')}Workout</span><span class="k">${icon('utensils')}Ate well</span><span class="k">${icon('syringe')}Shot</span><span>· faded = no · tap a day to log it</span>
+      </p>
     </section>`;
 }
 
@@ -539,16 +556,16 @@ function latestLabsCard() {
   const labs = sortedLabs();
   if (!labs.length) {
     return `<section class="card">
-      <div class="card-head"><h2>Blood work</h2></div>
-      <p class="muted" style="margin-bottom:14px">No lab results yet. Add your numbers after each blood draw to see trends over time.</p>
-      <button class="btn" data-action="add-lab">${icon('plus')}Add lab results</button>
+      ${cardHead('flask', 'Blood work')}
+      <p class="muted" style="margin-bottom:14px">No lab results yet. Snap a photo of your report (or add a PDF) and the numbers fill in for you, then see trends over time.</p>
+      <button class="btn" data-action="add-lab">${icon('camera')}Add lab results</button>
     </section>`;
   }
   const l = labs[0];
   const ago = diffDays(l.date, todayKey());
   const ms = state.markers.filter((m) => isNum(l.values[m.id]));
   return `<section class="card">
-    <div class="card-head"><h2>Latest blood work</h2><a class="small-link" href="#labs">All results</a></div>
+    ${cardHead('flask', 'Latest blood work', '<a class="small-link" href="#labs">All results</a>')}
     <p class="muted small card-sub">${esc(fmtDateYear(l.date))} · ${ago <= 0 ? 'today' : `${plural(ago, 'day')} ago`}${l.lab ? ` · ${esc(l.lab)}` : ''}</p>
     <div class="lab-mini">
       ${ms.slice(0, 6).map((m) => `
@@ -600,57 +617,89 @@ function weeklyScore(endKey) {
   return { score: parts.reduce((a, p) => a + p.points, 0), parts };
 }
 
+const SCORE_ICONS = { feel: 'heart', workouts: 'dumbbell', eating: 'utensils', shots: 'syringe' };
+const SCORE_LABELS = { feel: 'How you feel', workouts: 'Workouts', eating: 'Eating well', shots: 'Injection schedule' };
+const scoreBand = (n) => (n >= 85 ? 'Excellent week' : n >= 70 ? 'Good week' : n >= 55 ? 'Mixed week' : 'Tough week');
+
+function scoreRing(score) {
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const val = score == null ? '' : `<circle class="val" cx="50" cy="50" r="${r}" stroke-dasharray="${((score / 100) * circ).toFixed(1)} ${circ.toFixed(1)}"/>`;
+  return `<div class="ring ${score == null ? 'off' : ''}" ${score == null ? 'aria-hidden="true"' : `role="img" aria-label="Weekly score ${score} out of 100"`}>
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="${r}"/>${val}</svg>
+    <b>${score == null ? '–' : score}<small>/100</small></b>
+  </div>`;
+}
+
 function scoreCard() {
   const t = todayKey();
   const cur = weeklyScore(t);
+  const span = `${fmtDateShort(addDays(t, -6))} – ${fmtDateShort(t)}`;
+
   if (!cur) {
-    return `<section class="card score-card">
-      <div class="card-head" style="margin-bottom:6px"><h2>Your weekly score</h2></div>
-      <p class="muted small">Rate how you feel on at least 2 of the last 7 days and you'll get a 0–100 score here, built from how you feel, your workouts, eating well and your injection schedule.</p>
+    const rated = summarize(keysBetween(addDays(t, -6), t)).feelN;
+    const preview = Object.keys(SCORE_WEIGHTS).map((key) => `
+      <div class="score-part">
+        <div class="sp-head"><span class="sp-ic">${icon(SCORE_ICONS[key])}</span><span class="name">${esc(SCORE_LABELS[key])}</span><span class="pts">up to <b>${Math.round(SCORE_WEIGHTS[key] * 100)}</b> pts</span></div>
+        <div class="meter"><span style="width:0"></span></div>
+      </div>`).join('');
+    return `<section class="card score-card" aria-labelledby="score-h">
+      <div class="score-hero">
+        <div class="score-main">
+          ${scoreRing(null)}
+          <div class="score-text">
+            <p class="eyebrow" id="score-h">Weekly score · ${esc(span)}</p>
+            <p class="score-band">Rate 2 days to unlock</p>
+            <div class="unlock"><span class="steps">${[0, 1].map((i) => `<span class="${i < rated ? 'on' : ''}"></span>`).join('')}</span>${rated} of 2 feel ratings</div>
+          </div>
+          <p class="score-sum">Your 0–100 score comes from how you feel, your workouts, eating well and staying on your injection schedule. Start with today's check-in.</p>
+        </div>
+        <div class="score-parts preview">${preview}</div>
+      </div>
     </section>`;
   }
+
   const prev = weeklyScore(addDays(t, -7));
   const delta = prev ? cur.score - prev.score : null;
-  const band = cur.score >= 85 ? 'Excellent week' : cur.score >= 70 ? 'Good week' : cur.score >= 55 ? 'Mixed week' : 'Tough week';
   const helping = cur.parts.filter((p) => p.pct >= 80).sort((a, b) => b.pct - a.pct);
   const dragging = cur.parts.filter((p) => p.pct < 60).sort((a, b) => a.pct - b.pct);
-  const names = (list) => list.map((p) => p.label.toLowerCase()).join(', ');
+  const names = (list) => list.map((p) => p.label.toLowerCase()).join(' and ');
   const summary = [
     helping.length ? `Helping most: ${names(helping)}.` : '',
     dragging.length ? `Holding it back: ${names(dragging)}.` : "Nothing's dragging it down this week.",
   ].filter(Boolean).join(' ');
-
-  const r = 40;
-  const circ = 2 * Math.PI * r;
-  const ring = `<svg viewBox="0 0 100 100" aria-hidden="true">
-      <circle class="track" cx="50" cy="50" r="${r}"/>
-      <circle class="val" cx="50" cy="50" r="${r}" stroke-dasharray="${((cur.score / 100) * circ).toFixed(1)} ${circ.toFixed(1)}"/>
-    </svg>`;
-  const deltaText = delta == null
-    ? 'First full week of data'
+  const deltaChip = delta == null
+    ? '<span class="chip">First week with a score</span>'
     : delta === 0
-      ? 'Same as last week'
-      : `${icon(delta > 0 ? 'up' : 'down')}${Math.abs(delta)} ${delta > 0 ? 'higher' : 'lower'} than last week`;
+      ? '<span class="chip">Same as last week</span>'
+      : `<span class="chip ${delta > 0 ? 'ok' : 'warn'}">${icon(delta > 0 ? 'up' : 'down')}${Math.abs(delta)} ${delta > 0 ? 'up' : 'down'} from last week</span>`;
 
-  const parts = cur.parts.map((p) => `
+  const parts = cur.parts.map((p) => {
+    const status = p.pct < 60
+      ? `<span class="chip warn">${icon('down')}Holding back</span>`
+      : p.pct >= 80 ? `<span class="chip ok">${icon('up')}Helping</span>` : '';
+    return `
     <div class="score-part">
-      <div class="row"><span class="name">${esc(p.label)}</span><span class="pts"><b>${p.points}</b> of ${p.max} pts</span></div>
+      <div class="sp-head"><span class="sp-ic">${icon(SCORE_ICONS[p.key])}</span><span class="name">${esc(p.label)}</span><span class="pts"><b>${p.points}</b>/${p.max}</span></div>
       <div class="meter" aria-hidden="true"><span style="width:${p.max ? Math.round((p.points / p.max) * 100) : 0}%"></span></div>
-      <div class="row"><span class="detail">${esc(p.detail)}</span>${p.pct < 60 ? `<span class="chip warn">${icon('down')}Holding back</span>` : p.pct >= 80 ? `<span class="chip ok">${icon('up')}Helping</span>` : ''}</div>
-    </div>`).join('');
+      <div class="sp-foot"><span class="detail">${esc(p.detail)}</span>${status}</div>
+    </div>`;
+  }).join('');
 
   return `<section class="card score-card" aria-labelledby="score-h">
-    <div class="score-top">
-      <div class="ring" role="img" aria-label="Weekly score ${cur.score} out of 100">${ring}<b>${cur.score}</b></div>
-      <div>
-        <p class="eyebrow" id="score-h">Your weekly score</p>
-        <p class="score-band">${band}</p>
-        <p class="score-delta">${deltaText}</p>
+    <div class="score-hero">
+      <div class="score-main">
+        ${scoreRing(cur.score)}
+        <div class="score-text">
+          <p class="eyebrow" id="score-h">Weekly score · ${esc(span)}</p>
+          <p class="score-band">${scoreBand(cur.score)}</p>
+          <div class="score-chips">${deltaChip}<a class="chip link" href="#history">${icon('chart')}See trend</a></div>
+        </div>
+        <p class="score-sum">${esc(summary)}</p>
       </div>
+      <div class="score-parts">${parts}</div>
     </div>
-    <p class="score-sum">${esc(summary)}</p>
-    <div class="score-parts">${parts}</div>
-    <p class="footnote-left">Last 7 days, from your own check-ins. It's a personal wellness score, not a medical measure. Set your workout goal in Settings.</p>
+    <p class="footnote-left">From your own check-ins over the last 7 days. A personal wellness score, not a medical measure. Your workout goal is in Settings.</p>
   </section>`;
 }
 
@@ -692,13 +741,13 @@ function viewTrt() {
     </div>
     <div class="stack">
       ${trtDueCard(false)}
-      ${inj.length ? `<section class="card"><div class="stats three">
+      ${inj.length ? `<div class="stats three tiles">
         ${stat(weekly == null ? '—' : fmtNum(weekly, 1), weekly == null ? '' : 'mg', 'Weekly dose on your schedule')}
         ${stat(avgGap == null ? '—' : fmtNum(avgGap, 1), avgGap == null ? '' : 'days', 'Avg time between shots')}
         ${stat(in28, in28 === 1 ? 'shot' : 'shots', 'In the last 4 weeks')}
-      </div></section>` : ''}
+      </div>` : ''}
       <section class="card">
-        <div class="card-head"><h2>Shot log</h2>${inj.length ? `<span class="muted small">${plural(inj.length, 'shot')}</span>` : ''}</div>
+        ${cardHead('syringe', 'Shot log', inj.length ? `<span class="muted small">${plural(inj.length, 'shot')}</span>` : '')}
         ${inj.length ? `<ul class="list">${inj.map((i) => injectionRow(i, gapById[i.id])).join('')}</ul>` : '<p class="empty">Nothing logged yet.</p>'}
       </section>
     </div>`;
@@ -829,7 +878,7 @@ function viewLabs() {
     <div class="stack">
       ${sel ? `<section class="card">
         <div class="card-head">
-          <h2>Trend</h2>
+          <h2 class="card-title"><span class="badge-i" aria-hidden="true">${icon('chart')}</span>Trend</h2>
           <select class="compact" data-action="lab-marker" aria-label="Marker to chart">
             ${withData.map((m) => `<option value="${esc(m.id)}" ${m.id === sel.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
           </select>
@@ -840,7 +889,7 @@ function viewLabs() {
           : 'No reference range set for this marker. Add one in Settings.'}</p>
       </section>` : ''}
       <section class="card">
-        <div class="card-head"><h2>All results</h2><span class="muted small">${plural(labs.length, 'blood draw')}</span></div>
+        ${cardHead('flask', 'All results', `<span class="muted small">${plural(labs.length, 'blood draw')}</span>`)}
         <div class="table-wrap">
           <table class="results">
             <thead><tr><th scope="col">Marker</th>${headerCells}</tr></thead>
@@ -1063,6 +1112,9 @@ function viewHistory() {
     start = addDays(t, -(r - 1));
   }
   ui.historyStart = start;
+  // A weekly score needs a few weeks to show a trend, so its chart covers at least 8 weeks.
+  const scoreStart = start < addDays(t, -55) ? start : addDays(t, -55);
+  ui.scoreStart = scoreStart;
   const keys = keysBetween(start, t);
   const s = summarize(keys);
   const entries = keys.filter((k) => state.daily[k]).reverse();
@@ -1077,25 +1129,31 @@ function viewHistory() {
       </div>
     </div>
     <div class="stack">
+      <div class="stats tiles">
+        ${stat(s.avgFeel == null ? '—' : fmtNum(s.avgFeel, 1), s.avgFeel == null ? '' : '/10', 'Avg feel')}
+        ${stat(s.workouts, `of ${s.workoutN}`, 'Workout days')}
+        ${stat(s.ateWell, `of ${s.ateN}`, 'Ate well')}
+        ${stat(s.logged, `of ${keys.length}`, 'Days checked in')}
+      </div>
       <section class="card">
-        <div class="stats">
-          ${stat(s.avgFeel == null ? '—' : fmtNum(s.avgFeel, 1), s.avgFeel == null ? '' : '/10', 'Avg feel')}
-          ${stat(s.workouts, `of ${s.workoutN}`, 'Workout days')}
-          ${stat(s.ateWell, `of ${s.ateN}`, 'Ate well')}
-          ${stat(s.logged, `of ${keys.length}`, 'Days checked in')}
-        </div>
-        <div class="card-head" style="margin-bottom:8px"><h2>Feel score</h2><span class="muted small">${esc(fmtDateYear(start))} – ${esc(fmtDateYear(t))}</span></div>
+        ${cardHead('pulse', 'Weekly score', `<span class="muted small">${esc(fmtDateYear(scoreStart))} – ${esc(fmtDateYear(t))}</span>`)}
+        <div class="chart" id="score-chart"></div>
+        <p class="chart-note"><span class="band-key"></span> 70 and up = a good week · each point is your score for the 7 days ending that day${scoreStart < start ? ' · shows at least 8 weeks' : ''}</p>
+      </section>
+      <section class="card">
+        ${cardHead('heart', 'Feel score', `<span class="muted small">${esc(fmtDateYear(start))} – ${esc(fmtDateYear(t))}</span>`)}
         <div class="chart" id="feel-chart"></div>
         <p class="chart-note"><span class="tri"></span> injection day · dotted line = days without a check-in</p>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Check-ins</h2><span class="muted small">${plural(entries.length, 'day')}</span></div>
+        ${cardHead('edit', 'Check-ins', `<span class="muted small">${plural(entries.length, 'day')}</span>`)}
         ${entries.length ? `<ul class="list">${entries.map((k) => dayRow(k, shots.has(k))).join('')}</ul>` : '<p class="empty">No check-ins in this period.</p>'}
       </section>
     </div>`;
 }
 
 function afterHistory() {
+  mountScoreChart($('#score-chart'), ui.scoreStart, todayKey());
   mountFeelChart($('#feel-chart'), ui.historyStart, todayKey());
 }
 
@@ -1126,9 +1184,9 @@ function viewSettings() {
   const s = state.settings;
   return `
     <div class="page-head"><div><p class="eyebrow">Settings</p><h1>Settings & backup</h1></div></div>
-    <div class="stack">
+    <div class="stack settings-grid">
       <section class="card">
-        <div class="card-head"><h2>Weekly score</h2></div>
+        ${cardHead('pulse', 'Weekly score')}
         <label class="f" style="max-width:260px">Workout goal
           <span class="unit-input"><input type="number" min="1" max="7" step="1" value="${s.workoutGoal}" data-action="setting" data-key="workoutGoal" data-type="int"><span class="unit">days a week</span></span>
         </label>
@@ -1136,7 +1194,7 @@ function viewSettings() {
       </section>
 
       <section class="card">
-        <div class="card-head"><h2>Injection schedule</h2></div>
+        ${cardHead('syringe', 'Injection schedule')}
         <div class="row2">
           <label class="f">Inject every
             <span class="unit-input"><input type="number" min="1" max="60" step="1" value="${s.intervalDays}" data-action="setting" data-key="intervalDays" data-type="int"><span class="unit">days</span></span>
@@ -1157,15 +1215,15 @@ function viewSettings() {
         <p class="muted small" style="margin-top:10px">New injections start with the dose and compound from your last shot; the usual values above are used for your first one.</p>
       </section>
 
-      <section class="card">
-        <div class="card-head"><h2>Lab markers</h2><button class="btn small" data-action="add-marker">${icon('plus')}Add marker</button></div>
+      <section class="card span-all">
+        <div class="card-head"><h2 class="card-title"><span class="badge-i" aria-hidden="true">${icon('flask')}</span>Lab markers</h2><button class="btn small" data-action="add-marker">${icon('plus')}Add marker</button></div>
         <p class="muted small card-sub" style="margin-top:0">Ranges are common adult-male reference ranges. Every lab is different, so enter the range printed on your own report. Untick a marker to hide it from the entry form.</p>
         <div class="marker-head"><span>Show</span><span>Marker</span><span>Unit</span><span>Low</span><span>High</span><span></span></div>
         ${state.markers.map(markerRow).join('')}
       </section>
 
       <section class="card">
-        <div class="card-head"><h2>Backup & export</h2></div>
+        ${cardHead('shield', 'Backup & export')}
         <p class="muted small" style="margin-bottom:12px">Your log is stored only in this browser on this device. ${s.lastExport ? `Last backup: ${esc(fmtDateYear(s.lastExport))}.` : 'No backup yet.'} Clearing your browser data deletes it, so keep a backup file.</p>
         <div class="btn-row">
           <button class="btn primary" data-action="export-json">${icon('download')}Download backup</button>
@@ -1181,12 +1239,12 @@ function viewSettings() {
       </section>
 
       <section class="card">
-        <div class="card-head"><h2>Delete all data</h2></div>
+        ${cardHead('trash', 'Delete all data')}
         <p class="muted small" style="margin-bottom:12px">Removes every check-in, injection, lab result and setting from this browser. Download a backup first if you might want it back.</p>
         <button class="btn danger" data-action="wipe">${icon('trash')}Delete everything</button>
       </section>
 
-      <p class="footnote">TRT Tracker is a personal log, not medical advice. Talk to your doctor about your dose and your lab results.</p>
+      <p class="footnote span-all">TRT Tracker is a personal log, not medical advice. Talk to your doctor about your dose and your lab results.</p>
     </div>`;
 }
 
@@ -1253,7 +1311,7 @@ function mountLineChart(el, o) {
       const bot = Y(Math.max(o.band.low ?? y0, y0));
       if (bot > top) {
         s += `<rect class="band" x="${m.l}" y="${top}" width="${iw}" height="${bot - top}"/>`;
-        s += `<text class="band-label" x="${m.l + 6}" y="${top + 13}">Typical range</text>`;
+        s += `<text class="band-label" x="${m.l + 6}" y="${top + 13}">${esc(o.band.label || 'Typical range')}</text>`;
       }
     }
     for (const t of o.yTicks) {
@@ -1300,7 +1358,7 @@ function mountLineChart(el, o) {
     s += `<path class="line" d="${solid}"/>`;
 
     // Dots (skipped when too dense to read, except isolated points)
-    const dense = P.length > 1 && iw / Math.max(1, days) < 9;
+    const dense = o.dots === false || (P.length > 1 && iw / Math.max(1, days) < 9);
     P.forEach((p, i) => {
       const isolated =
         (i === 0 || (o.maxGap && diffDays(P[i - 1].k, p.k) > o.maxGap)) &&
@@ -1448,6 +1506,46 @@ function mountFeelChart(el, start, end) {
       for (const i of shots.filter((x) => x.date === k)) rows.push({ value: isNum(i.doseMg) ? `${fmtNum(i.doseMg)} mg` : 'Shot', label: 'injection' });
       if (!rows.length) rows.push({ value: '—', label: 'no check-in' });
       return { title: fmtDate(k), rows };
+    },
+  });
+}
+
+/** Rolling weekly score: each day's point is the score for the 7 days ending that day (what Today showed then). */
+function mountScoreChart(el, start, end) {
+  if (!el) return;
+  const scores = new Map();
+  for (const k of keysBetween(start, end)) {
+    const w = weeklyScore(k);
+    if (w) scores.set(k, w);
+  }
+  if (!scores.size) {
+    el.innerHTML = '<p class="empty">Your weekly score shows up here once you\'ve rated how you feel on at least 2 days in a week.</p>';
+    el.removeAttribute('tabindex');
+    return;
+  }
+  const shots = state.injections.filter((i) => i.date >= start && i.date <= end);
+  mountLineChart(el, {
+    start,
+    end,
+    points: [...scores].map(([k, w]) => ({ k, y: w.score })),
+    snap: 'day',
+    maxGap: 1,
+    yDomain: [0, 100],
+    yTicks: [0, 25, 50, 75, 100],
+    band: { low: 70, high: 100, label: 'Good week' },
+    dots: false,
+    markers: [...new Set(shots.map((i) => i.date))],
+    ariaLabel: `Weekly score, 0 to 100, from ${fmtDateYear(start)} to ${fmtDateYear(end)}`,
+    tooltip(k) {
+      const w = scores.get(k);
+      if (!w) return { title: `Week to ${fmtDate(k)}`, rows: [{ value: '—', label: 'fewer than 2 feel ratings' }] };
+      return {
+        title: `Week to ${fmtDate(k)}`,
+        rows: [
+          { value: `${w.score}/100`, label: scoreBand(w.score).toLowerCase() },
+          ...w.parts.map((p) => ({ value: `${p.points}/${p.max}`, label: p.label.toLowerCase() })),
+        ],
+      };
     },
   });
 }
@@ -1629,7 +1727,14 @@ view.addEventListener('click', (e) => {
     case 'pick-day':
       ui.date = el.dataset.value;
       if (ui.tab !== 'today') location.hash = '#today';
-      else render();
+      else {
+        render();
+        // On a phone the check-in sits above the week tiles: bring it into view.
+        const card = $('#checkin-h')?.closest('.card');
+        if (card && card.getBoundingClientRect().top < 0) {
+          card.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
+      }
       break;
     case 'feel': {
       const n = Number(el.dataset.value);

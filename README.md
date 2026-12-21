@@ -13,7 +13,8 @@ A small personal app for tracking:
     empty boxes, and are highlighted so you can check them before saving. The draw date and lab are filled in when
     found, and common non-US units (nmol/L, pmol/L, mmol/L) are converted. The reader is downloaded from jsDelivr the
     first time you use it; your report is never uploaded.
-- **History**: feel-score chart, workout and nutrition stats, every past day (tap one to edit it)
+- **History**: weekly score trend (at least 8 weeks), feel-score chart, workout and nutrition stats, every past day (tap one to edit it)
+- **Layout**: one column on a phone; on a computer, Today becomes a two-column dashboard
 
 Your entries are stored **only in the browser on the device you use**. Nothing is sent anywhere, and the
 website below holds only the app itself, never your data. Use **Settings → Download backup** now and then:
