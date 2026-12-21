@@ -137,6 +137,7 @@ function defaultState() {
       compound: 'Testosterone cypionate',
       doseMg: 100,
       concentration: 200,
+      doseUnit: 'ml', // what shots are typed and shown in: 'ml' (what you draw) or 'mg'
       sites: [...DEFAULT_SITES],
       lastExport: null,
     },
@@ -168,6 +169,7 @@ function normalize(s) {
   settings.compound = str(settings.compound);
   settings.doseMg = numOrNull(settings.doseMg);
   settings.concentration = numOrNull(settings.concentration);
+  settings.doseUnit = settings.doseUnit === 'mg' ? 'mg' : 'ml';
   settings.sites = Array.isArray(settings.sites) ? settings.sites.filter((x) => typeof x === 'string' && x.trim()) : d.settings.sites;
   settings.lastExport = typeof settings.lastExport === 'string' && DATE_RE.test(settings.lastExport) ? settings.lastExport : null;
 
@@ -265,6 +267,21 @@ const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.cr
 const sortedInjections = () => [...state.injections].sort(byDateDesc);
 const sortedLabs = () => [...state.labs].sort(byDateDesc);
 const lastInjection = () => sortedInjections()[0] || null;
+
+/* Shots are stored in mg, each with its vial strength, and shown in the unit picked in Settings. */
+const inMl = () => state.settings.doseUnit !== 'mg';
+const shotMl = (i) => (isNum(i.doseMg) && isNum(i.concentration) && i.concentration > 0 ? +(i.doseMg / i.concentration).toFixed(3) : null);
+/** [main, other]: "0.3 mL" and "60 mg" (the other way round in mg mode). Either can be ''. */
+function shotParts(i) {
+  const ml = shotMl(i);
+  const mlText = ml != null ? `${fmtNum(ml, 3)} mL` : '';
+  const mgText = isNum(i.doseMg) ? `${fmtNum(i.doseMg)} mg` : '';
+  return inMl() && mlText ? [mlText, mgText] : [mgText || mlText, mgText ? mlText : ''];
+}
+const shotAmount = (i, both = false) => {
+  const [main, other] = shotParts(i);
+  return !main ? 'Shot' : both && other ? `${main} (${other})` : main;
+};
 
 function nextDue() {
   const last = lastInjection();
@@ -492,7 +509,7 @@ function trtDueCard(onToday) {
   const filled = Math.min(segs, Math.round((Math.max(0, since) / interval) * segs));
   const cycle = Array.from({ length: segs }, (_, i) => `<span class="${i < filled ? 'on' : ''}"></span>`).join('');
   const cycleLabel = since <= 0 ? 'Injected today' : `Day ${since} of ${interval}`;
-  const dose = isNum(last.doseMg) ? `${fmtNum(last.doseMg)} mg` : 'Shot';
+  const dose = shotAmount(last, true);
 
   return `<section class="card">${head}
     <div class="due-row">
@@ -792,12 +809,12 @@ function viewTrt() {
 }
 
 function injectionRow(i, gap) {
-  const vol = isNum(i.doseMg) && isNum(i.concentration) && i.concentration > 0 ? i.doseMg / i.concentration : null;
-  const details = [i.compound, vol != null ? `${fmtNum(vol, 2)} mL` : '', i.site].filter(Boolean).join(' · ');
+  const [amount, other] = shotParts(i);
+  const details = [i.compound, other, i.site].filter(Boolean).join(' · ');
   return `<li>
     ${dateBadge(i.date)}
     <div class="main">
-      <div class="title">${isNum(i.doseMg) ? `${esc(fmtNum(i.doseMg))} mg` : 'Injection'} <span class="muted small">· ${esc(fmtDate(i.date))}${gap != null ? ` · ${plural(gap, 'day')} after the last one` : ''}</span></div>
+      <div class="title">${esc(amount || 'Injection')} <span class="muted small">· ${esc(fmtDate(i.date))}${gap != null ? ` · ${plural(gap, 'day')} after the last one` : ''}</span></div>
       ${details ? `<div class="sub">${esc(details)}</div>` : ''}
       ${i.notes ? `<div class="note">${esc(i.notes)}</div>` : ''}
     </div>
@@ -816,6 +833,7 @@ function injectionDialog(existing) {
     site: nextSite(last?.site),
     notes: '',
   };
+  const ml = inMl();
   const sites = [...s.sites];
   if (base.site && !sites.includes(base.site)) sites.push(base.site);
   const siteOptions = ['<option value="">—</option>', ...sites.map((x) => `<option ${x === base.site ? 'selected' : ''}>${esc(x)}</option>`)].join('');
@@ -829,29 +847,35 @@ function injectionDialog(existing) {
       </div>
       <label class="f">Compound<input type="text" name="compound" list="compounds" value="${esc(base.compound)}" placeholder="e.g. Testosterone cypionate"></label>
       <div class="row2">
-        <label class="f">Dose<span class="unit-input"><input type="number" name="doseMg" min="0" step="any" inputmode="decimal" value="${base.doseMg ?? ''}" required><span class="unit">mg</span></span></label>
-        <label class="f">Concentration<span class="unit-input"><input type="number" name="concentration" min="0" step="any" inputmode="decimal" value="${base.concentration ?? ''}"><span class="unit">mg/mL</span></span></label>
+        ${ml
+          ? `<label class="f">Amount<span class="unit-input"><input type="number" name="volumeMl" min="0" step="any" inputmode="decimal" value="${shotMl(base) ?? ''}" placeholder="0.25" required><span class="unit">mL</span></span></label>`
+          : `<label class="f">Dose<span class="unit-input"><input type="number" name="doseMg" min="0" step="any" inputmode="decimal" value="${base.doseMg ?? ''}" required><span class="unit">mg</span></span></label>`}
+        <label class="f">Vial strength<span class="unit-input"><input type="number" name="concentration" min="0" step="any" inputmode="decimal" value="${base.concentration ?? ''}" ${ml ? 'required' : ''}><span class="unit">mg/mL</span></span></label>
       </div>
       <p class="volume-hint" id="volume-hint"></p>
       <label class="f">Notes<textarea name="notes" rows="2" placeholder="Anything worth remembering">${esc(base.notes)}</textarea></label>`,
     saveLabel: existing ? 'Save changes' : 'Save injection',
     onOpen(form) {
+      const amount = ml ? form.volumeMl : form.doseMg;
       const update = () => {
-        const dose = numOrNull(form.doseMg.value);
+        const n = numOrNull(amount.value);
         const conc = numOrNull(form.concentration.value);
-        $('#volume-hint', form).textContent = dose != null && conc ? `Draw ${fmtNum(dose / conc, 2)} mL` : '';
+        $('#volume-hint', form).textContent = n == null || !conc ? '' : ml ? `That's ${fmtNum(n * conc)} mg` : `Draw ${fmtNum(n / conc, 3)} mL`;
       };
-      form.doseMg.addEventListener('input', update);
+      amount.addEventListener('input', update);
       form.concentration.addEventListener('input', update);
       update();
     },
     onSave(fd) {
+      const conc = numOrNull(fd.get('concentration'));
+      const vol = numOrNull(fd.get('volumeMl'));
+      if (ml && vol != null && !(conc > 0)) { toast('Enter your vial strength to work out the mg.', true); return false; }
       const rec = {
         id: existing?.id || uid(),
         date: fd.get('date'),
         compound: String(fd.get('compound') || '').trim(),
-        doseMg: numOrNull(fd.get('doseMg')),
-        concentration: numOrNull(fd.get('concentration')),
+        doseMg: ml ? (vol == null ? null : +(vol * conc).toFixed(2)) : numOrNull(fd.get('doseMg')),
+        concentration: conc,
         site: String(fd.get('site') || ''),
         notes: String(fd.get('notes') || '').trim(),
         createdAt: existing?.createdAt || Date.now(),
@@ -1241,16 +1265,24 @@ function viewSettings() {
           <label class="f">Inject every
             <span class="unit-input"><input type="number" min="1" max="60" step="1" value="${s.intervalDays}" data-action="setting" data-key="intervalDays" data-type="int"><span class="unit">days</span></span>
           </label>
-          <label class="f">Usual compound
-            <input type="text" list="compounds" value="${esc(s.compound)}" data-action="setting" data-key="compound">
+          <label class="f">Log shots in
+            <select data-action="setting" data-key="doseUnit">
+              <option value="ml" ${inMl() ? 'selected' : ''}>mL (what you draw)</option>
+              <option value="mg" ${inMl() ? '' : 'selected'}>mg</option>
+            </select>
           </label>
           <label class="f">Usual dose
-            <span class="unit-input"><input type="number" min="0" step="any" value="${s.doseMg ?? ''}" data-action="setting" data-key="doseMg" data-type="num"><span class="unit">mg</span></span>
+            ${inMl() && s.concentration > 0
+              ? `<span class="unit-input"><input type="number" min="0" step="any" value="${isNum(s.doseMg) ? +(s.doseMg / s.concentration).toFixed(3) : ''}" data-action="setting" data-key="doseMg" data-type="ml"><span class="unit">mL</span></span>`
+              : `<span class="unit-input"><input type="number" min="0" step="any" value="${s.doseMg ?? ''}" data-action="setting" data-key="doseMg" data-type="num"><span class="unit">mg</span></span>`}
           </label>
-          <label class="f">Concentration
+          <label class="f">Vial strength
             <span class="unit-input"><input type="number" min="0" step="any" value="${s.concentration ?? ''}" data-action="setting" data-key="concentration" data-type="num"><span class="unit">mg/mL</span></span>
           </label>
         </div>
+        <label class="f" style="margin-top:14px">Usual compound
+          <input type="text" list="compounds" value="${esc(s.compound)}" data-action="setting" data-key="compound">
+        </label>
         <label class="f" style="margin-top:14px">Injection sites <span class="hint">One per line. New shots suggest the next site in this order.</span>
           <textarea rows="4" data-action="setting" data-key="sites" data-type="lines">${esc(s.sites.join('\n'))}</textarea>
         </label>
@@ -1545,7 +1577,7 @@ function mountFeelChart(el, start, end) {
       if (d && isNum(d.feel)) rows.push({ value: `${d.feel}/10`, label: 'feel' });
       if (d && typeof d.workout === 'boolean') rows.push({ value: d.workout ? 'Yes' : 'No', label: 'worked out' });
       if (d && typeof d.ate === 'boolean') rows.push({ value: d.ate ? 'Yes' : 'No', label: 'ate well' });
-      for (const i of shots.filter((x) => x.date === k)) rows.push({ value: isNum(i.doseMg) ? `${fmtNum(i.doseMg)} mg` : 'Shot', label: 'injection' });
+      for (const i of shots.filter((x) => x.date === k)) rows.push({ value: shotAmount(i), label: 'injection' });
       if (!rows.length) rows.push({ value: '—', label: 'no check-in' });
       return { title: fmtDate(k), rows };
     },
@@ -1999,10 +2031,12 @@ view.addEventListener('change', (e) => {
     let v = el.value;
     if (type === 'int') { v = clampInt(v, Number(el.min) || 1, Number(el.max) || 60, state.settings[key]); el.value = v; }
     else if (type === 'num') v = numOrNull(v);
+    else if (type === 'ml') { const ml = numOrNull(v); v = ml == null ? null : +(ml * state.settings.concentration).toFixed(2); } // kept in mg
     else if (type === 'lines') v = v.split('\n').map((x) => x.trim()).filter(Boolean);
     else v = v.trim();
     state.settings[key] = v;
     save();
+    if (key === 'doseUnit') render();
     toast('Saved');
   } else if (a === 'marker-edit') {
     const m = state.markers.find((x) => x.id === el.dataset.id);

@@ -11,7 +11,7 @@ A small personal app for tracking:
     the line, which you can paste into the widget's edit button. The widget's source is in `score-widget/` (not
     committed); the shared line's format is documented above `scoreShareText()` in `app.js`.
 - **Daily check-in**: how you feel (1–10), did you work out, did you eat well, plus notes
-- **Injections**: date, dose, compound, concentration (shows mL to draw), injection site, with a countdown to your next shot
+- **Injections**: date, amount in mL (what you draw; the mg is worked out from your vial strength, and Settings → Log shots in switches to mg), compound, injection site, with a countdown to your next shot
 - **Blood work**: total T, free T, estradiol, hematocrit, PSA, lipids and more, with trend charts, typical ranges, and how many days after a shot each draw was taken
   - **Read from your report**: in Add blood work, tap **Photo or PDF** to take a photo of the report or pick a
     screenshot or PDF. The numbers are read on your device (pdf.js for PDFs, Tesseract OCR for photos), fill in the
