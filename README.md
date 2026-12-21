@@ -5,6 +5,11 @@ A small personal app for tracking:
 - **Weekly score**: a 0–100 score at the top of the Today screen for the last 7 days, built from how you feel (40 pts),
   workouts against your weekly goal (20), eating well (20) and staying on your injection schedule (20). Each part
   shows its points, what's helping and what's holding it back, plus the change from last week.
+  - **Home-screen widget (Android)**: the score card's **Send to widget** opens the phone's share sheet; pick the
+    "Weekly score" widget made in the Claude app and it shows the score, its parts and the last 8 weeks. Phones
+    don't let a web app read into a widget, so send it again after you log. Without a share sheet the button copies
+    the line, which you can paste into the widget's edit button. The widget's source is in `score-widget/` (not
+    committed); the shared line's format is documented above `scoreShareText()` in `app.js`.
 - **Daily check-in**: how you feel (1–10), did you work out, did you eat well, plus notes
 - **Injections**: date, dose, compound, concentration (shows mL to draw), injection site, with a countdown to your next shot
 - **Blood work**: total T, free T, estradiol, hematocrit, PSA, lipids and more, with trend charts, typical ranges, and how many days after a shot each draw was taken
@@ -13,6 +18,10 @@ A small personal app for tracking:
     empty boxes, and are highlighted so you can check them before saving. The draw date and lab are filled in when
     found, and common non-US units (nmol/L, pmol/L, mmol/L) are converted. The reader is downloaded from jsDelivr the
     first time you use it; your report is never uploaded.
+  - **Import file**: on the Labs page, adds blood draws from a lab file (`{"kind": "labs", "labs": [...],
+    "markers": [...]}`) to what's already there. New markers are added, markers still on the app's default range
+    take the range printed by your lab, and results you already entered for a draw date are kept. (Settings →
+    Restore from backup, by contrast, replaces everything.)
 - **History**: weekly score trend (at least 8 weeks), feel-score chart, workout and nutrition stats, every past day (tap one to edit it)
 - **Layout**: one column on a phone; on a computer, Today becomes a two-column dashboard
 

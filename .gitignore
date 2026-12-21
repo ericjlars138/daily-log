@@ -5,3 +5,7 @@ node_modules/
 # Never commit personal data exports
 *backup*.json
 *.csv
+private/
+
+# Widget build output (pictures, test replies)
+score-widget/

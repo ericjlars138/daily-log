@@ -270,6 +270,7 @@ select.compact { width: auto; min-height: 34px; padding: 4px 30px 4px 10px; font
 .score-chips .chip.ok .i { color: var(--good-text); }
 .score-chips .chip.warn { border-color: transparent; color: var(--warn-text); }
 .chip.link { color: var(--accent-text); text-decoration: none; }
+button.chip { font-family: inherit; line-height: inherit; cursor: pointer; }
 .chip.link:hover { background: var(--surface-2); }
 .chip.link .i { color: currentColor; }
 .unlock { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--ink-2); }

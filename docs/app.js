@@ -617,6 +617,40 @@ function weeklyScore(endKey) {
   return { score: parts.reduce((a, p) => a + p.points, 0), parts };
 }
 
+/**
+ * The line the home-screen widget reads, sent through the phone's share sheet. The widget parses
+ * this exact shape ("Weekly score N/100", "7 days to YYYY-MM-DD", "Name points/max", "Weeks a b - c"),
+ * so change it only together with the widget. "Schedule" keeps the injection part vague on a home screen.
+ */
+const SHARE_NAMES = { feel: 'Feel', workouts: 'Workouts', eating: 'Eating', shots: 'Schedule' };
+function scoreShareText() {
+  const t = todayKey();
+  const cur = weeklyScore(t);
+  if (!cur) return null;
+  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map((i) => weeklyScore(addDays(t, -7 * i))?.score ?? '-');
+  return [
+    `Weekly score ${cur.score}/100 (${scoreBand(cur.score)})`,
+    `7 days to ${t}`,
+    ...cur.parts.map((p) => `${SHARE_NAMES[p.key]} ${p.points}/${p.max}`),
+    `Weeks ${weeks.join(' ')}`,
+  ].join(' · ');
+}
+
+async function shareScore() {
+  const text = scoreShareText();
+  if (!text) return;
+  if (navigator.share) {
+    try { await navigator.share({ text }); } catch (err) { if (err?.name !== 'AbortError') toast("Couldn't open sharing on this device.", true); }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Score copied. Paste it into the widget.');
+  } catch {
+    toast("Couldn't copy the score.", true);
+  }
+}
+
 const SCORE_ICONS = { feel: 'heart', workouts: 'dumbbell', eating: 'utensils', shots: 'syringe' };
 const SCORE_LABELS = { feel: 'How you feel', workouts: 'Workouts', eating: 'Eating well', shots: 'Injection schedule' };
 const scoreBand = (n) => (n >= 85 ? 'Excellent week' : n >= 70 ? 'Good week' : n >= 55 ? 'Mixed week' : 'Tough week');
@@ -693,7 +727,7 @@ function scoreCard() {
         <div class="score-text">
           <p class="eyebrow" id="score-h">Weekly score · ${esc(span)}</p>
           <p class="score-band">${scoreBand(cur.score)}</p>
-          <div class="score-chips">${deltaChip}<a class="chip link" href="#history">${icon('chart')}See trend</a></div>
+          <div class="score-chips">${deltaChip}<a class="chip link" href="#history">${icon('chart')}See trend</a><button type="button" class="chip link" data-action="share-score">${icon('upload')}Send to widget</button></div>
         </div>
         <p class="score-sum">${esc(summary)}</p>
       </div>
@@ -843,7 +877,11 @@ function viewLabs() {
   const head = `
     <div class="page-head">
       <div><p class="eyebrow">Blood work</p><h1>Lab results</h1></div>
-      <button class="btn primary" data-action="add-lab">${icon('plus')}Add results</button>
+      <div class="btn-row">
+        <button class="btn" data-action="import-labs">${icon('upload')}Import file</button>
+        <button class="btn primary" data-action="add-lab">${icon('plus')}Add results</button>
+        <input type="file" id="lab-import-file" accept="application/json,.json" hidden>
+      </div>
     </div>`;
   if (!labs.length) {
     return `${head}<section class="card"><p class="empty">No lab results yet. Choose <b>Add results</b>, then take a photo of your report (or pick a screenshot or PDF) to fill in the numbers, or type them in yourself.</p></section>`;
@@ -1660,10 +1698,71 @@ function exportJson() {
   render();
 }
 
+/**
+ * A lab file ({kind: 'labs', labs, markers}) adds to what's here instead of replacing it.
+ * Markers match by id, then by name. A built-in marker still on its default range takes the
+ * range printed by the lab. Values already entered for a draw date are kept.
+ */
+function importLabs(raw) {
+  let inc;
+  try { inc = normalize(raw); } catch { inc = null; }
+  if (!inc || !inc.labs.length) { toast('That file has no lab results in it.', true); return; }
+
+  const fileIds = new Set((Array.isArray(raw.markers) ? raw.markers : []).map((m) => m && m.id));
+  const idMap = {};
+  const newMarkers = [];
+  const ranged = [];
+  for (const m of inc.markers.filter((x) => fileIds.has(x.id))) {
+    const name = m.name.trim().toLowerCase();
+    const have = state.markers.find((x) => x.id === m.id) || state.markers.find((x) => x.name.trim().toLowerCase() === name);
+    if (!have) { newMarkers.push({ ...m, hidden: false, custom: true }); idMap[m.id] = m.id; continue; }
+    idMap[m.id] = have.id;
+    const def = DEFAULT_MARKERS.find((d) => d.id === have.id);
+    if (def && have.low === def.low && have.high === def.high && (m.low !== def.low || m.high !== def.high)) ranged.push([have, m]);
+  }
+  for (const m of state.markers) if (!(m.id in idMap)) idMap[m.id] = m.id;
+
+  const adds = [];
+  for (const l of inc.labs) {
+    const values = {};
+    for (const [k, v] of Object.entries(l.values)) if (idMap[k]) values[idMap[k]] = v;
+    const have = state.labs.find((x) => x.date === l.date);
+    const fresh = Object.keys(values).filter((k) => !have || !isNum(have.values[k]));
+    if (fresh.length) adds.push({ l, have, values, fresh });
+  }
+  if (!adds.length) { toast('Those results are already in the app.'); return; }
+
+  const dates = adds.map((a) => fmtDateYear(a.l.date)).join(', ');
+  let msg = `Add ${plural(adds.reduce((n, a) => n + a.fresh.length, 0), 'result')} from ${plural(adds.length, 'blood draw')} (${dates})?`;
+  if (newMarkers.length) msg += `\n\nNew markers: ${newMarkers.map((m) => m.name).join(', ')}.`;
+  if (ranged.length) msg += `\n\nUses your lab's ranges for ${ranged.map(([h]) => h.name).join(', ')}.`;
+  msg += '\n\nResults you already entered stay as they are.';
+  if (!confirm(msg)) return;
+
+  state.markers.push(...newMarkers);
+  for (const [have, m] of ranged) { have.low = m.low; have.high = m.high; }
+  for (const a of adds) {
+    if (a.have) {
+      for (const k of a.fresh) a.have.values[k] = a.values[k];
+      if (!a.have.lab && a.l.lab) a.have.lab = a.l.lab;
+    } else {
+      const values = {};
+      for (const k of a.fresh) values[k] = a.values[k];
+      state.labs.push({ id: uid(), date: a.l.date, lab: a.l.lab, notes: a.l.notes, values, createdAt: Date.now() });
+    }
+  }
+  save();
+  render();
+  toast(`Added ${plural(adds.length, 'blood draw')}`);
+}
+
 async function importJson(file) {
   if (!file) return;
+  let raw;
+  try { raw = JSON.parse(await file.text()); } catch { raw = null; }
+  if (isObj(raw) && raw.kind === 'labs') { importLabs(raw); return; }
   try {
-    const data = normalize(JSON.parse(await file.text()));
+    const data = normalize(raw);
     const summary = `${plural(Object.keys(data.daily).length, 'check-in')}, ${plural(data.injections.length, 'injection')} and ${plural(data.labs.length, 'blood draw')}`;
     if (!confirm(`Replace everything in this browser with this backup?\n\nThe backup has ${summary}.`)) return;
     state = data;
@@ -1779,6 +1878,12 @@ view.addEventListener('click', (e) => {
     case 'import-json':
       $('#import-file').click();
       break;
+    case 'import-labs':
+      $('#lab-import-file').click();
+      break;
+    case 'share-score':
+      shareScore();
+      break;
     case 'export-csv':
       exportCsv(el.dataset.value);
       break;
@@ -1835,7 +1940,7 @@ view.addEventListener('input', (e) => {
 
 view.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.id === 'import-file') {
+  if (el.id === 'import-file' || el.id === 'lab-import-file') {
     importJson(el.files[0]).finally(() => { el.value = ''; });
     return;
   }
